@@ -3,6 +3,7 @@ from Elm import Elm
 from TextElm import TextElm
 import pygame
 from collections.abc import Callable
+from border import shadowBorder
 
 
 def empty():
@@ -25,40 +26,79 @@ class ButtonElm(Elm):
         pos: Vec,
         size: Vec,
         fontSize: int,
-        color: tuple[int, int, int],
         origin: str = "top-left",
-        bgColor: tuple[int, int, int] = (100, 100, 100),
+        color: tuple[int, int, int] = (0, 0, 0),
+        bgColor: tuple[int, int, int] = (212, 208, 200),
         onPress=empty,
     ) -> None:
-        super().__init__(pos, origin)
-        self.content = content
-        self.color = color
+        super().__init__(pos, origin, size)
         self.bgColor = bgColor
-        self.size = size
 
-        self.textElm = TextElm(
-            self.content,
+        self.text = TextElm(
+            content,
             Vec(size.x / 2, size.y / 2),
             fontSize,
-            self.color,
+            color,
             origin="center-center",
         )
         self.plack = pygame.Surface(size.get())
 
         self.onPress = onPress
 
+        self.animLen = 30
+        self.animCount = self.animLen
+        self.shadeDir = "up"
+
+    def setup(
+        self,
+        content: str,
+        pos: Vec,
+        size: Vec,
+        origin: str,
+        fontSize: int,
+        color: tuple[int, int, int] = (0, 0, 0),
+        bgColor: tuple[int, int, int] = (212, 208, 200),
+    ):
+        self.setContent(content)
+        self.pos = pos
+        self.setSize(size)
+        self.text.setFontSize(fontSize)
+        self.color = (color,)
+        self.origin = origin
+        self.bgColor = bgColor
+
+    def setContent(self, content):
+        self.text.content = content
+
+    def getContent(self):
+        return self.text.content
+
+    def setSize(self, size):
+        super().setSize(size)
+        self.text.pos = Vec(size.x / 2, size.y / 2)
+        self.plack = pygame.Surface(size.get())
+
     def handleEvents(self, event: pygame.Event, offset: Vec):
         if event.type == pygame.MOUSEBUTTONDOWN:
-            rect = self.set_rect_pos(self.plack.get_rect())
+            rect = self.getRect()
             rect.x += offset.x
             rect.y += offset.y
             mouse = pygame.mouse.get_pos()
             if isInBox(mouse, rect):
+                self.animCount = 0
                 self.onPress()
 
-    def draw(self, surface):
+    def draw(self, surface, dt):
         self.plack.fill(self.bgColor)
 
-        self.textElm.draw(self.plack)
-        rect = self.set_rect_pos(self.plack.get_rect())
+        if self.animCount < self.animLen:
+            self.animCount += 1
+            self.shadeDir = "down"
+        else:
+            self.shadeDir = "up"
+        shadowBorder(self.plack, self.size, 5, self.shadeDir, self.bgColor)
+
+        self.text.draw(self.plack, dt)
+
+        rect = self.getRect()
         surface.blit(self.plack, rect)

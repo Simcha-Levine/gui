@@ -1,14 +1,14 @@
 import pygame
 from TextElm import TextElm
+from Elm import Elm
 from ButtonElm import ButtonElm
-from TextField import TextField
-from CanvasElm import CanvasElm
+from ToggleButton import ToggleButton
 from Vec import Vec
-from DragDotection import DragDetection
-from pygame._sdl2 import Window
+from WindowController import WindowController
+from border import shadowBorder
 
 
-def empty(args):
+def empty(arg1, arg2):
     pass
 
 
@@ -18,66 +18,107 @@ class Engine:
         width,
         height,
         title,
+        bgColor=(212, 208, 200),
+        fullScreen=False,
     ) -> None:
-        self.textList: dict[str, TextElm] = {}
-        self.buttonList: dict[str, ButtonElm] = {}
-        self.textFieldList: dict[str, TextField] = {}
-        self.canvasList: dict[str, CanvasElm] = {}
-        self.width = width
-        self.height = height
+        self.elements: dict[str, Elm] = {}
         self.titleBarHeight = 30
-        self.border = 2
-
-        windowSize = Vec(
-            width + self.border * 2, height + self.titleBarHeight + self.border
-        )
+        self.border = 5
+        self.bgColor = bgColor
 
         pygame.init()
 
-        self.screen = pygame.display.set_mode(windowSize.get(), pygame.NOFRAME)
+        self.fullScreen = fullScreen
+        self.windowSize = Vec(0, 0)
+
+        if fullScreen:
+            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            self.windowSize = Vec(
+                self.screen.width,
+                self.screen.height,
+            )
+        else:
+            self.windowSize = Vec(
+                width + self.border * 2,
+                height + self.titleBarHeight + self.border * 2,
+            )
+            self.screen = pygame.display.set_mode(self.windowSize.get(), pygame.NOFRAME)
+        self.width = self.screen.width - self.border * 2
+        self.height = self.screen.height - self.border * 2 - self.titleBarHeight
+        self.originalSize = Vec(self.screen.width, self.screen.height)
+
         self.clock = pygame.time.Clock()
         self.running = True
 
-        self.surface = pygame.Surface((width, height))
-        self.dragger = DragDetection(self.titleBarHeight)
+        self.surface = pygame.Surface((self.width, self.height))
+        self.dragger = WindowController(self.titleBarHeight, self.border)
 
         def exit():
             self.running = False
 
         self.exitButton = ButtonElm(
             "x",
-            Vec(windowSize.x - 28, 3),
+            Vec(self.windowSize.x - 28 - self.border, self.border + 3),
             Vec(25, 25),
             30,
-            (255, 255, 255),
             onPress=exit,
+        )
+
+        self.expandButton = ToggleButton(
+            "+",
+            fullScreen,
+            Vec(self.windowSize.x - 28 - self.border - 30, self.border + 3),
+            Vec(25, 25),
+            30,
+            onPress=self.expand,
         )
 
         self.title = TextElm(
             title,
-            Vec(windowSize.x / 2, self.titleBarHeight / 2),
+            Vec(self.windowSize.x / 2, self.titleBarHeight / 2 + self.border),
             30,
             (255, 255, 255),
-            origin="c-c",
+            origin="center-center",
         )
-        self.screen.fill((0, 0, 255))
-        self.title.draw(self.screen)
 
-    def addText(self, key: str, text: TextElm):
-        self.textList[key] = text
+    def expand(self, toggle: ToggleButton):
+        self.fullScreen = toggle.state
+        self.resize(self.originalSize)
 
-    def addTextField(self, key: str, field: TextField):
-        self.textFieldList[key] = field
+    def resize(self, newSize: Vec):
+        if self.fullScreen:
+            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            self.expandButton.setContent("-")
+        else:
+            self.screen = pygame.display.set_mode(newSize.get(), pygame.NOFRAME)
+            self.expandButton.setContent("+")
 
-    def addButton(self, key: str, button: ButtonElm):
-        self.buttonList[key] = button
+        self.windowSize = Vec(
+            self.screen.width,
+            self.screen.height,
+        )
+        self.width = self.screen.width - self.border * 2
+        self.height = self.screen.height - self.border * 2 - self.titleBarHeight
+        self.dragger.moving = False
 
-    def addCanvas(self, key: str, canvas: CanvasElm):
-        self.canvasList[key] = canvas
+        self.surface = pygame.Surface((self.width, self.height))
+        self.exitButton.pos = Vec(self.windowSize.x - 28 - self.border, self.border + 3)
+        self.expandButton.pos = Vec(
+            self.windowSize.x - 28 - self.border - 30, self.border + 3
+        )
+        self.title.pos = Vec(
+            self.windowSize.x / 2, self.titleBarHeight / 2 + self.border
+        )
+
+        for element in self.elements.values():
+            element.onResize()
+
+    def addElement(self, key: str, element: Elm):
+        self.elements[key] = element
 
     def init(self, update=empty, bg_render=empty, fg_render=empty):
-
-        offset = Vec(self.border, self.titleBarHeight)
+        dt = self.clock.tick(60)
+        offset = Vec(self.border, self.titleBarHeight + self.border)
         while self.running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT or (
@@ -85,39 +126,36 @@ class Engine:
                 ):
                     self.running = False
                 else:
-                    self.dragger.detect(event)
+                    if not self.fullScreen:
+                        self.dragger.detect(event, self)
                     self.exitButton.handleEvents(event, Vec(0, 0))
-                    for button in self.buttonList.values():
-                        button.handleEvents(event, offset)
-                    for field in self.textFieldList.values():
-                        field.handleEvents(event, offset)
-                    for canvas in self.canvasList.values():
-                        canvas.handleEvents(event, offset)
+                    self.expandButton.handleEvents(event, Vec(0, 0))
+                    for element in self.elements.values():
+                        element.handleEvents(event, offset)
+            update(dt)
 
-            update()
+            self.surface.fill(self.bgColor)
 
-            self.surface.fill((0, 0, 0))
+            bg_render(self.surface, dt)
 
-            bg_render(self.surface)
+            shadowBorder(self.screen, self.windowSize, self.border, "up", self.bgColor)
+            pygame.draw.rect(
+                self.screen,
+                (0, 0, 255),
+                (self.border, self.border, self.width, self.titleBarHeight),
+            )
+            self.title.draw(self.screen, 0)
+            self.exitButton.draw(self.screen, dt)
+            self.expandButton.draw(self.screen, dt)
 
-            self.exitButton.draw(self.screen)
+            for element in self.elements.values():
+                element.draw(self.surface, dt)
 
-            for button in self.buttonList.values():
-                button.draw(self.surface)
+            fg_render(self.surface, dt)
 
-            for text in self.textList.values():
-                text.draw(self.surface)
-
-            for field in self.textFieldList.values():
-                field.draw(self.surface)
-
-            for canvas in self.canvasList.values():
-                canvas.draw(self.surface)
-
-            fg_render(self.surface)
-
-            self.screen.blit(self.surface, (self.border, self.titleBarHeight))
+            self.screen.blit(
+                self.surface, (self.border, self.titleBarHeight + self.border)
+            )
             pygame.display.flip()
-            self.clock.tick(60)
 
         pygame.quit()
